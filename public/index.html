@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Daybreak · Jigsaws in 3D</title>
+    <link rel="icon" href="icons/sunrise.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="modulepreload" href="three.core.js" />
+    <link rel="preload" href="oak.jpg" crossorigin as="image" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="3D jigsaw table"></canvas>
+    <div id="shade"></div>
+    <header>
+      <button id="home" class="brand"><i data-i="sunrise"></i>Daybreak</button>
+      <button id="back" class="glass play">
+        <i data-i="arrow-left"></i><span>Puzzles</span>
+      </button>
+      <button hidden class="glass" id="session">
+        <i data-i="users-round"></i><b></b>
+      </button>
+      <div class="space"></div>
+      <button class="glass intro" id="gallery" title="Puzzle gallery">
+        <i data-i="layout-grid"></i><span>Gallery</span>
+      </button>
+      <button class="glass intro" id="upload" title="Upload photo">
+        <i data-i="upload"></i><span>Upload</span></button
+      ><input type="file" id="file" accept="image/*" hidden />
+      <button class="glass play" id="setting" title="Change scene">
+        <i data-i="sofa"></i>
+      </button>
+      <button class="glass" id="sound" title="Sound"></button
+      ><button class="glass" id="fullscreen" title="Fullscreen">
+        <i data-i="maximize"></i>
+      </button>
+    </header>
+    <div class="heading">
+      <h1></h1>
+      <div id="dots" class="intro"></div>
+      <div class="play progress">
+        <meter min="0" max="24" value="0"></meter><span id="score"></span
+        ><span id="time"></span>
+      </div>
+    </div>
+    <button id="prev" class="intro step glass" title="Previous puzzle">
+      <i data-i="chevron-left"></i>
+    </button>
+    <button id="next" class="intro step glass" title="Next puzzle">
+      <i data-i="chevron-right"></i>
+    </button>
+    <div id="side">
+      <button class="glass" id="camera" title="Camera">
+        <i data-i="box"></i><span>3D view</span></button
+      ><button class="glass" id="help" title="How to play">
+        <i data-i="circle-help"></i>
+      </button>
+    </div>
+    <div id="dock" class="panel intro">
+      <button id="size">
+        <i data-i="puzzle"></i>
+        <div><small>Size</small><b></b></div>
+        <i data-i="chevron-down"></i>
+      </button>
+      <button id="difficulty">
+        <i data-i="chart-no-axes-column-increasing"></i>
+        <div><small>Difficulty</small><b></b></div>
+        <i data-i="chevron-down"></i>
+      </button>
+      <button id="room">
+        <i data-i="sofa"></i>
+        <div><small>Scene</small><b></b></div>
+        <i data-i="chevron-down"></i>
+      </button>
+      <div id="modes">
+        <button id="coop"><i data-i="users-round"></i>Co-op</button>
+        <button class="primary" id="start"></button>
+      </div>
+    </div>
+    <footer class="play panel">
+      <button id="preview"><i data-i="eye"></i>Preview</button>
+      <button id="guide"><i data-i="layers"></i>Guide</button>
+      <button id="shuffle"><i data-i="shuffle"></i>Shuffle</button>
+      <button id="hint"><i data-i="lightbulb"></i>Hint</button>
+      <button title="Zoom out" id="minus"><i data-i="minus"></i></button>
+      <button title="Fit table" id="fit"><i data-i="scan"></i></button>
+      <button title="Zoom in" id="plus"><i data-i="plus"></i></button>
+      <button title="Restart" id="reset"><i data-i="rotate-ccw"></i></button>
+    </footer>
+    <div id="pop" class="panel" hidden></div>
+    <div id="partner" hidden>Partner</div>
+    <div id="toast" hidden></div>
+    <dialog>
+      <button id="close" class="glass" aria-label="Close">
+        <i data-i="x"></i>
+      </button>
+      <article></article>
+    </dialog>
+    <div id="loading">
+      <i data-i="sunrise"></i>Daybreak<small>Setting the table…</small>
+    </div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
