@@ -1,3 +1,5 @@
+import { Soundtrack } from "./music.js";
+import { sharePhoto, openPhoto, photoSecret } from "./share.js";
 import { sizes, grids, table, settle } from "./board.js";
 import { connect, newCode, roomCode } from "./coop.js";
 let online = null;
@@ -65,11 +67,14 @@ let pic = 12,
   room = 0,
   playing = false,
   muted = false,
+  musicEnabled = false,
+  soundtrack,
   guide = true,
   elapsed = 0,
   audio,
   round = 0;
 try {
+  musicEnabled = localStorage.getItem("daybreak-music") === "on";
   const s = JSON.parse(localStorage.getItem("daybreak-3d"));
   if (s && sizes.includes(s.count)) {
     ({ count, level, room, muted } = s);
@@ -139,7 +144,33 @@ const portrait = () => innerWidth < innerHeight * 1.03;
 function homePitch() {
   return room === 0 || room === 2 ? 39 : 33;
 }
+let viewLocked = false;
+function lockCamera(locked) {
+  viewLocked = locked;
+  const button = id("viewLock");
+  button.title = locked ? "Unlock camera" : "Lock camera";
+  button.setAttribute("aria-pressed", String(locked));
+  button.innerHTML = icon(locked ? "lock" : "lock-open");
+  for (const name of ["camera", "plus", "minus", "fit"])
+    id(name).disabled = locked;
+  icons();
+  if (locked) {
+    stopIntro();
+    Object.assign(goal, view);
+    closePop();
+  }
+  request();
+}
+id("viewLock").onclick = () => {
+  lockCamera(!viewLocked);
+  toast(
+    viewLocked
+      ? "Camera locked · You can still move pieces"
+      : "Camera unlocked",
+  );
+};
 function resetView(name) {
+  if (viewLocked) return;
   stopIntro();
   mode = name;
   Object.assign(goal, {
@@ -651,6 +682,9 @@ function title() {
   $("#room b").textContent = rooms[room];
   id("start").innerHTML =
     (saved() ? "Resume solo" : "Play solo") + icon("arrow-right");
+  id("sound").title = muted ? "Enable sound effects" : "Mute sound effects";
+  id("music").title = musicEnabled ? "Mute music" : "Play music";
+  id("music").setAttribute("aria-pressed", String(musicEnabled));
   id("sound").innerHTML = icon(muted ? "volume-x" : "volume-2");
   icons();
 }
@@ -667,6 +701,7 @@ function saved() {
 async function show(index = pic) {
   const token = ++round;
   playing = false;
+  if (viewLocked) lockCamera(false);
   pic = (index + titles.length) % titles.length;
   title();
   prefs();
@@ -694,9 +729,13 @@ resize();
 addEventListener("resize", resize);
 show();
 function unlock() {
-  if (muted || !window.AudioContext) return;
+  if ((muted && !musicEnabled) || !window.AudioContext) return;
   audio ??= new TableAudio(new AudioContext());
   if (audio.ctx.state === "suspended") audio.ctx.resume();
+  if (musicEnabled && !document.hidden) {
+    soundtrack ??= new Soundtrack(audio.ctx);
+    soundtrack.start();
+  }
 }
 function sound(name, pan = 0, step = 0, delay = 0) {
   if (!muted) audio?.effect(name, pan, step, delay);
@@ -731,13 +770,13 @@ $("dialog").onclick = (e) => {
 };
 id("help").onclick = () =>
   modal(
-    '<div class="copy"><h2>How to play</h2><p>Drag pieces onto the board, or join matching edges anywhere on the table. Tap a piece and its destination in Relaxed or Classic. In Expert, tap to rotate a loose piece before fitting it.</p><p>Drag an empty area to orbit and tilt. Scroll or pinch to zoom. Right-drag or Shift-drag to pan. Fit resets the camera.</p><p>Hint places the selected piece or finds a missing one for you. Solo progress saves on this device. In co-op, share the room link with one friend. Both players can place pieces and use hints for 24 hours from room creation. Your photos are stored only in this browser. Remove them from My photos in the gallery.</p></div>',
+    '<div class="copy"><h2>How to play</h2><p>Drag pieces onto the board, or join matching edges anywhere on the table. Tap a piece and its destination in Relaxed or Classic. In Expert, tap to rotate a loose piece before fitting it.</p><p>Drag an empty area to orbit and tilt. Scroll or pinch to zoom. Right-drag or Shift-drag to pan. Fit resets the camera. Tap the padlock to freeze or unlock the view while moving pieces.</p><p>Hint places the selected piece or finds a missing one for you. Solo progress saves on this device. In co-op, share the room link with one friend. Both players can place pieces and use hints for 24 hours from room creation. Your photos stay local unless you explicitly share an encrypted crop for co-op. Remove them from My photos in the gallery.</p></div>',
   );
 function gallery() {
   modal(
     '<div id="shelf"><h2>Puzzle gallery</h2><div class="galleryActions"><button id="addPhoto">' +
       icon("upload") +
-      "Upload photo</button><span>Only saved in this browser</span></div></div>",
+      "Upload photo</button><span>Local until shared in co-op</span></div></div>",
   );
   id("addPhoto").onclick = () => id("file").click();
   function card(i) {
@@ -777,7 +816,7 @@ function gallery() {
 }
 function confirmRemoval(i) {
   modal(
-    '<div class="copy"><h2>Delete puzzle?</h2><p id="removeWhat"></p><p>This removes the photo and all its saved progress from this browser.</p><button id="cancelRemove">Cancel</button><button id="remove" class="primary">Delete puzzle</button></div>',
+    '<div class="copy"><h2>Delete puzzle?</h2><p id="removeWhat"></p><p>This removes the photo and saved progress from this browser. Shared rooms expire separately after 24 hours.</p><button id="cancelRemove">Cancel</button><button id="remove" class="primary">Delete puzzle</button></div>',
   );
   id("removeWhat").textContent = titles[i];
   id("cancelRemove").onclick = gallery;
@@ -838,6 +877,22 @@ id("fullscreen").onclick = async () => {
     toast("Fullscreen unavailable in this browser");
   }
 };
+id("music").onclick = () => {
+  if (!window.AudioContext)
+    return toast("Music is unavailable in this browser");
+  musicEnabled = !musicEnabled;
+  if (musicEnabled) unlock();
+  else soundtrack?.stop();
+  try {
+    localStorage.setItem("daybreak-music", musicEnabled ? "on" : "off");
+  } catch {}
+  title();
+  toast(musicEnabled ? "Music on" : "Music off");
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) soundtrack?.stop();
+  else if (musicEnabled && audio) unlock();
+});
 id("sound").onclick = () => {
   muted = !muted;
   unlock();
@@ -1117,6 +1172,7 @@ id("reset").onclick = () => {
 };
 id("fit").onclick = () => resetView("Table");
 function zoom(by) {
+  if (viewLocked) return;
   stopIntro();
   goal.zoom = clamp(goal.zoom * by, 0.6, 3);
   request();
@@ -1285,7 +1341,7 @@ canvas.onpointermove = (e) => {
   const g = gesture;
   if (!g) return;
   if (g.pinch) {
-    if (pointers.size === 2) {
+    if (!viewLocked && pointers.size === 2) {
       goal.zoom = clamp((g.zoom * spread()) / g.pinch, 0.6, 3);
       request();
     }
@@ -1295,7 +1351,7 @@ canvas.onpointermove = (e) => {
   const dx = e.clientX - g.x,
     dy = e.clientY - g.y;
   if (Math.hypot(dx, dy) > 4) g.moved = true;
-  if (!g.moved) return;
+  if (!g.moved || (viewLocked && !g.p)) return;
   if (g.orbit) {
     goal.yaw = clamp(g.origin.yaw - dx * 0.22, -90, 90);
     goal.pitch = clamp(g.origin.pitch + dy * 0.2, 12, 89.96);
@@ -1386,37 +1442,77 @@ canvas.onpointerup = (e) => {
 };
 
 function lobby(error = "") {
-  const available = pic < builtins;
+  const custom = pic >= builtins;
   modal(`<div class="copy lobby"><h2>Play together</h2>
  <p id="choice"></p>
- ${available ? '<button class="primary" id="create">Create room</button>' : '<button class="primary" id="choose">Choose a collection puzzle</button>'}
+ ${custom ? "<small>Share an encrypted copy of your cropped photo for 24 hours. Anyone with the full link can view and copy it. Your original file and puzzle name stay on this device.</small>" : ""}
+ <button class="primary" id="create">${custom ? "Share photo & create room" : "Create room"}</button>
  <label for="code">Or join a friend’s room</label>
- <form id="join"><input id="code" placeholder="Room code or link" required autocomplete="off" autocapitalize="characters"><button>Join</button></form>
- <small id="notice"></small></div>`);
-  id("choice").textContent = available
-    ? titles[pic] + " · " + count + " pieces · " + levels[level]
-    : "Your photos stay on this device. Choose a collection puzzle to host a game.";
+ <form id="join"><input id="code" placeholder="Room code or link" required autocomplete="off" autocapitalize="off" spellcheck="false"><button>Join</button></form>
+ <small id="notice" role="status"></small></div>`);
+  id("choice").textContent =
+    titles[pic] + " · " + count + " pieces · " + levels[level];
   id("notice").textContent =
     error || "Two players · Rooms last 24 hours · Solo saves stay separate";
-  if (available)
-    id("create").onclick = () =>
-      enter(newCode(), { pic, count, level, tall: portrait() });
-  else id("choose").onclick = gallery;
+  id("create").onclick = () =>
+    custom
+      ? photoRoom()
+      : enter(newCode(), { pic, count, level, tall: portrait() });
   id("join").onsubmit = (e) => {
     e.preventDefault();
-    const code = roomCode(id("code").value);
-    if (code) enter(code);
+    const value = id("code").value;
+    const secret = photoSecret(value);
+    const code = roomCode(value);
+    if (secret) photoRoom(secret);
+    else if (code) enter(code);
     else
       id("notice").textContent =
-        "Enter a 10-character room code or invite link.";
+        "Enter a 10-character room code or the full invite link.";
   };
+}
+async function photoRoom(secret) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  modal(`<div class="copy lobby"><h2>${secret ? "Opening photo…" : "Sharing photo…"}</h2>
+ <p>${secret ? "Decrypting the puzzle in this browser." : "Encrypting your cropped photo in this browser."}</p>
+ <button id="stopPhoto">Cancel</button></div>`);
+  const dialog = $("dialog");
+  const cancel = () => {
+    controller.abort();
+    if (location.hash.startsWith("#photo="))
+      history.replaceState(null, "", location.pathname + location.search);
+  };
+  dialog.addEventListener("close", cancel, { once: true });
+  id("stopPhoto").onclick = () => dialog.close();
+  try {
+    if (!crypto.subtle)
+      throw Error("Photo sharing requires HTTPS or localhost.");
+    const photo = secret
+      ? await openPhoto(secret, signal)
+      : await sharePhoto(
+          photos[pic],
+          { count, level, tall: portrait() },
+          signal,
+        );
+    if (!signal.aborted && dialog.open) enter(photo.code, undefined, photo);
+  } catch (e) {
+    if (signal.aborted) return;
+    cancel();
+    lobby(
+      e.name === "Error"
+        ? e.message
+        : "Photo connection failed. Please try again.",
+    );
+  } finally {
+    dialog.removeEventListener("close", cancel);
+  }
 }
 id("coop").onclick = () => lobby();
 function invite() {
   const { code, seat, players, game } = online;
   modal(`<div class="copy lobby"><h2>${players === 2 ? "Playing together" : "Invite a friend"}</h2>
  <p>You’re Player ${seat + 1} · ${players}/2 online</p>
- <strong>${code}</strong>
+ ${game.photo ? "<small>Private photo · Share the full link to let a friend decrypt the puzzle.</small>" : "<strong>" + code + "</strong>"}
  <input id="link" readonly aria-label="Invite link">
  <button id="copyLink" class="primary">Copy invite link</button>
  <small>Anyone with this link can take an open seat. The room closes 24 hours after creation.</small>
@@ -1440,6 +1536,11 @@ function leave(error) {
   const o = online;
   if (!o) return;
   o.link.close();
+  if (o.tempPhoto) {
+    URL.revokeObjectURL(photos.pop());
+    ids.pop();
+    titles.pop();
+  }
   clearTimeout(o.unlock);
   clearTimeout(o.hide);
   online = null;
@@ -1453,9 +1554,10 @@ function leave(error) {
   show();
   if (error) lobby(error);
 }
-function enter(code, config) {
+function enter(code, config, photo) {
   const o = (online = {
     code,
+    photo,
     solo: { pic, count, level },
     lock: null,
     players: 0,
@@ -1516,7 +1618,13 @@ async function receive(o, m) {
     const offset = m.now - Date.now();
     if (initial) {
       ({ count, level } = o.game);
-      await show(o.game.pic);
+      if (Boolean(o.game.photo) !== Boolean(o.photo))
+        throw Error("Unexpected room type");
+      if (o.photo) {
+        addPhoto({ id: o.code, blob: o.photo.blob, title: "Shared photo" });
+        o.tempPhoto = true;
+      }
+      await show(o.photo ? photos.length - 1 : o.game.pic);
       if (online !== o) return;
       playing = true;
       guide = level === 0;
@@ -1526,7 +1634,11 @@ async function receive(o, m) {
       resetView("Table");
       document.body.classList.add("shared");
       id("session").hidden = false;
-      history.replaceState(null, "", "#join=" + o.code);
+      history.replaceState(
+        null,
+        "",
+        o.photo ? "#photo=" + o.photo.secret : "#join=" + o.code,
+      );
       $("dialog").close();
     }
     o.ready = true;
@@ -1668,7 +1780,11 @@ function stream(type, p) {
   online.last = performance.now();
   online.link.send({ type, i: p.i, team: p.team?.id, x: p.x, z: p.z });
 }
-if (location.hash.startsWith("#join=")) {
+if (location.hash.startsWith("#photo=")) {
+  const secret = photoSecret(location.hash);
+  if (secret) photoRoom(secret);
+  else lobby("Ask your friend for the full photo invite link.");
+} else if (location.hash.startsWith("#join=")) {
   const code = roomCode(location.hash);
   if (code) enter(code);
   else lobby("Invalid invite link");

@@ -1014,3 +1014,43 @@ body.shared :is(#shuffle, #reset) {
     padding: 24px;
   }
 }
+
+#viewLock {
+  margin-right: auto;
+}
+#viewLock[aria-pressed="true"] {
+  background: #ffda90;
+  color: #34230e;
+  border-color: #fff1ce;
+}
+:is(#camera, #minus, #plus, #fit):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (max-width: 840px) and (min-height: 541px) {
+  #viewLock {
+    position: absolute;
+    left: 0;
+    top: 45px;
+  }
+}
+@media (max-height: 540px), (min-width: 841px) and (max-width: 970px) {
+  #viewLock {
+    position: absolute;
+    left: 0;
+    bottom: 52px;
+  }
+}
+#music[aria-pressed="true"] {
+  background: #ffda90;
+  color: #34230e;
+}
+#music[aria-pressed="false"] i {
+  opacity: 0.74;
+}
+@media (max-width: 365px) {
+  .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}

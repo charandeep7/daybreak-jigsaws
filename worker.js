@@ -1,10 +1,42 @@
 import { DurableObject } from "cloudflare:workers";
 import { grids, sizes, settle, table } from "./public/board.js";
 
+const DAY = 86400000;
+const MAX_BYTES = 1024 * 1024;
+const failure = (status) =>
+  new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+
+function createGame(config) {
+  return {
+    ...config,
+    parts: deal(config),
+    scores: [0, 0],
+    start: null,
+    end: null,
+    expires: Date.now() + DAY,
+  };
+}
+
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
-    const match = /^\/coop\/([A-Z2-9]{10})$/.exec(url.pathname);
+    // The browser derives this opaque room ID from the invite key. The key never enters a request.
+    const photo = /^\/photo\/([a-f0-9]{32})$/.exec(url.pathname);
+    if (photo) {
+      if (
+        request.headers.get("X-Daybreak") !== "photo" ||
+        request.headers.get("Upgrade")
+      )
+        return failure(403);
+      if (request.method === "PUT") {
+        if (request.headers.get("Origin") !== url.origin) return failure(403);
+        const size = Number(request.headers.get("Content-Length"));
+        if (!Number.isInteger(size) || size < 32 || size > MAX_BYTES)
+          return failure(413);
+      } else if (request.method !== "GET") return failure(405);
+      return env.ROOMS.getByName(photo[1]).fetch(request);
+    }
+    const match = /^\/coop\/([A-Z2-9]{10}|[a-f0-9]{32})$/.exec(url.pathname);
     if (!match || request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return new Response("Not found", { status: 404 });
     if (request.headers.get("Origin") !== url.origin)
@@ -54,7 +86,74 @@ export class PuzzleRoom extends DurableObject {
   broadcast(msg, except) {
     for (const s of this.sockets()) if (s !== except) this.send(s, msg);
   }
+  // One shared counter bounds this game's R2 writes even across independent rooms.
+  reserveUpload(source) {
+    const day = Math.floor(Date.now() / DAY);
+    const budget = this.store.get("budget");
+    const current =
+      budget?.day === day ? budget : { day, total: 0, sources: {} };
+    if (current.total >= 1000 || current.sources[source] >= 30) return false;
+    current.sources[source] = (current.sources[source] || 0) + 1;
+    current.total++;
+    this.store.put("budget", current);
+    return true;
+  }
+  async photo(request, url) {
+    const key = "rooms/" + url.pathname.slice(7);
+    if (request.method === "GET") {
+      if (!this.game?.photo || this.game.expires <= Date.now())
+        return failure(404);
+      if (this.sockets().length >= 2) return failure(409);
+      const reads = this.store.get("reads") || 0;
+      if (reads >= 100) return failure(429);
+      this.store.put("reads", reads + 1);
+      const object = await this.env.PHOTOS.get(key);
+      if (!object) return failure(404);
+      return new Response(object.body, {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    if (this.game || this.uploading) return failure(409);
+    const params = url.searchParams;
+    const count = Number(params.get("count")),
+      level = Number(params.get("level")),
+      tall = params.get("tall") === "true";
+    if (!sizes.includes(count) || ![0, 1, 2].includes(level))
+      return failure(400);
+    this.uploading = true;
+    try {
+      const data = await request.arrayBuffer();
+      if (data.byteLength < 32 || data.byteLength > MAX_BYTES)
+        return failure(413);
+      const source = request.headers.get("CF-Connecting-IP") || "local";
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(Math.floor(Date.now() / DAY) + ":" + source),
+      );
+      const tag = Array.from(new Uint8Array(digest, 0, 8), (x) =>
+        x.toString(16).padStart(2, "0"),
+      ).join("");
+      if (!(await this.env.ROOMS.getByName("photo-budget").reserveUpload(tag)))
+        return failure(429);
+      const game = createGame({ count, level, tall, photo: true });
+      await this.env.PHOTOS.put(key, data);
+      this.store.put("photoKey", key);
+      this.store.put("game", game);
+      this.game = game;
+      await this.ctx.storage.setAlarm(game.expires);
+      return new Response(null, { status: 201 });
+    } finally {
+      this.uploading = false;
+    }
+  }
   fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/photo/")) return this.photo(request, url);
+
     const [client, ws] = Object.values(new WebSocketPair());
     const params = new URL(request.url).searchParams;
     const peers = this.sockets();
@@ -65,6 +164,7 @@ export class PuzzleRoom extends DurableObject {
         count = Number(params.get("count")),
         tall = params.get("tall") === "true";
       if (
+        !/^\/coop\/[A-Z2-9]{10}$/.test(url.pathname) ||
         this.game ||
         !Number.isInteger(pic) ||
         pic < 0 ||
@@ -75,18 +175,13 @@ export class PuzzleRoom extends DurableObject {
         error = "Cannot create this puzzle";
       else {
         const config = { pic, level, count, tall };
-        this.game = {
-          ...config,
-          parts: deal(config),
-          scores: [0, 0],
-          start: null,
-          end: null,
-        };
+        this.game = createGame(config);
         this.store.put("game", this.game);
-        this.ctx.storage.setAlarm(Date.now() + 86400000);
+        this.ctx.storage.setAlarm(this.game.expires);
       }
     }
-    if (!this.game) error = "Room not found or expired";
+    if (!this.game || this.game.expires <= Date.now())
+      error = "Room not found or expired";
     if (peers.length >= 2) error = "This room already has two players";
     if (error) {
       ws.accept();
@@ -132,7 +227,8 @@ export class PuzzleRoom extends DurableObject {
       return;
     }
     const game = this.game;
-    if (!game || game.end || !game.start || !m) return;
+    if (!game || game.expires <= Date.now() || game.end || !game.start || !m)
+      return;
     const { seat } = ws.deserializeAttachment();
     const other = this.sockets().find((s) => s !== ws);
     const blocked = this.lock(other);
@@ -244,6 +340,8 @@ export class PuzzleRoom extends DurableObject {
   }
   async alarm() {
     for (const s of this.sockets()) s.close(4000, "Room expired");
+    const key = this.store.get("photoKey");
+    if (key) await this.env.PHOTOS.delete(key);
     this.game = null;
     await this.ctx.storage.deleteAll();
   }

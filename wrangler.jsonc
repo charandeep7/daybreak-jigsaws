@@ -2,6 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "daybreak-jigsaws",
   "main": "worker.js",
+  "r2_buckets": [
+    { "binding": "PHOTOS", "bucket_name": "daybreak-jigsaws-private" },
+  ],
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "PuzzleRoom" }],
   },

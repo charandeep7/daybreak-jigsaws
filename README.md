@@ -24,8 +24,8 @@ Choose **Play solo** to start. To continue later, select the same picture, size,
 
 ## Invite a friend
 
-1. Pick a puzzle from the collection and select **Co-op → Create room**.
-2. Send your friend the invite link. They can also open **Co-op**, enter the 10-character room code, and select **Join**.
+1. For a collection puzzle, select **Co-op → Create room**. For a [personal photo](#use-your-own-photo), choose **Co-op → Share photo & create room**.
+2. Send your friend the invite link. They can open it directly or paste it into **Co-op** and select **Join**. Collection puzzles also accept a 10-character room code. Photo puzzles require the full link.
 3. When the counter reads **2/2**, the timer starts. You can both move pieces at once, and each of you can zoom or rotate the view independently.
 
 A piece or group stays locked while your partner moves it. When you finish, the game shows your shared time and how many pieces each player placed, including hints.
@@ -39,6 +39,8 @@ A piece or group stays locked while your partner moves it. When you finish, the 
 | Place a piece | Drag it to the board. In Relaxed and Classic, you can also tap a piece and then its destination. |
 | Build a group | Join matching edges anywhere on the table, then move the group as one. |
 | Rotate a piece | In Expert, click or tap a single loose piece to turn it 90°. |
+| Lock the view | Tap the padlock beside **3D view** to freeze the camera while you move pieces. Tap it again to unlock. |
+| Music and effects | The music note toggles an original instrumental loop. The speaker controls puzzle sounds separately. Music starts off and remembers your choice on this device. |
 | Orbit or tilt | Drag an empty area of the table. |
 | Pan | Right-drag or hold **Shift** while dragging. |
 | Zoom or reset the view | Scroll, pinch, or use **− / +**. Select **Fit** to see the whole table. |
@@ -48,7 +50,11 @@ A piece or group stays locked while your partner moves it. When you finish, the 
 
 ## Use your own photo
 
-For solo play, choose **Upload**, crop your photo to 3:2, and give the puzzle a name. The photo stays in your browser. It never goes to the game server.
+Choose **Upload**, crop your photo to 3:2, and give the puzzle a name. Solo play keeps the photo on your device.
+
+For two players, select **Co-op → Share photo & create room**. The browser compresses and encrypts a copy of the crop before sending it to private storage. Your original file and puzzle name stay local. The guest can reopen the puzzle without the host online.
+
+**Keep the full invite link private.** It contains the decryption key. Anyone with the link can access the photo when a seat is open and could keep a copy. The game does not add it to the guest’s gallery. Access expires after 24 hours. Removing the host’s local puzzle does not revoke an active invite.
 
 The browser stores photos in IndexedDB and solo progress in localStorage. Deleting a puzzle under **Gallery → My photos** removes its image and all its saved boards. Clearing site data also removes local photos and progress.
 
@@ -71,6 +77,12 @@ Open [localhost:8787](http://localhost:8787). To try co-op on one computer, crea
 - The [WebSocket client](public/coop.js) sends live cursor and drag updates. The server checks moves, releases stale locks after 20 seconds, and saves committed moves.
 - WebSocket hibernation lets idle rooms sleep while players stay connected. An alarm deletes the room after 24 hours.
 
+### Photo storage
+
+[Photo sharing](public/share.js) uses a fresh AES-256-GCM key and 96-bit IV for each room over HTTPS or localhost. The key stays in the URL fragment. A truncated SHA-256 digest identifies the room. R2 stores only the IV and ciphertext. The room alarm deletes the object after 24 hours and the server checks expiry on access.
+
+Local Wrangler uses simulated R2. For a separate deployment, configure a private Standard bucket as `PHOTOS` and add a one-day lifecycle rule for `rooms/` as backup cleanup. Uploads are limited to 1 MiB each, 30 per source IP and 1,000 overall per UTC day. Each room allows 100 photo downloads.
+
 ### Test and deploy
 
 With Chrome installed and the local server running, open a second terminal.
@@ -81,6 +93,9 @@ node smoke.cjs http://localhost:8787
 
 # Two players, a rejected third player, rejoining, and Expert rotation
 node coop-smoke.cjs http://localhost:8787
+
+# Encrypted sample photo, host-independent rejoin, camera lock and music
+node photo-smoke.cjs http://localhost:8787
 ```
 
 The co-op test creates temporary rooms on the target server. For deployment, review the Worker name, custom domain, and Durable Object binding in [wrangler.jsonc](wrangler.jsonc). The current configuration targets **jigsaw.charandeep.net**. Check the account with `npx wrangler whoami` before running `npm run deploy`.

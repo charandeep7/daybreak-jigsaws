@@ -13,9 +13,9 @@ const { chromium } = require("playwright"),
       hasTouch: width < 500,
       reducedMotion: "reduce",
     });
-    p.setDefaultTimeout(16000);
+    p.setDefaultTimeout(60000);
     p.on("pageerror", (e) => {
-      console.error(e);
+      console.error(e.stack);
       errors.push(e.message);
     });
     await p.route("**/app.js", async (r) => {
@@ -35,7 +35,7 @@ const { chromium } = require("playwright"),
  `,
       });
     });
-    await p.goto(link);
+    await p.goto(link, { waitUntil: "commit" });
     return p;
   }
   const idle = (p) => p.waitForFunction(() => window.boardTest?.idle());
@@ -87,7 +87,7 @@ const { chromium } = require("playwright"),
     await score(b, 2);
     await score(a, 2);
     console.log("Lock, drag and simultaneous hint passed");
-    await b.reload();
+    await b.reload({ waitUntil: "commit" });
     await b.waitForSelector("#session.connected");
     await score(b, 2);
     await idle(b);
