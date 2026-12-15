@@ -30,6 +30,12 @@ Choose **Play solo** to start. To continue later, select the same picture, size,
 
 A piece or group stays locked while your partner moves it. When you finish, the game shows your shared time and how many pieces each player placed, including hints.
 
+### Play another round together
+
+After a solve, either player can choose **Next puzzle**. Pick a size and difficulty, then choose a collection picture, a saved photo, or **Upload photo**. Confirm the choice to start on both screens. The first confirmed selection wins if both players choose at once. If you selected **Admire puzzle**, use **Next puzzle** on the toolbar.
+
+The original invite opens the current board. Each round starts with a fresh timer and piece counts. Changing puzzles keeps the original room expiry. Select **Leave room** to return to solo play.
+
 **Coming back later?** Select the player counter to copy the invite again. Reopen the link to resume the last saved move. Rooms expire **24 hours after creation**, and the timer keeps running through disconnects. Keep the link private because anyone with it can take an open seat.
 
 ## Controls
@@ -54,7 +60,7 @@ Choose **Upload**, crop your photo to 3:2, and give the puzzle a name. Solo play
 
 For two players, select **Co-op → Share photo & create room**. The browser compresses and encrypts a copy of the crop before sending it to private storage. Your original file and puzzle name stay local. The guest can reopen the puzzle without the host online.
 
-**Keep the full invite link private.** It contains the decryption key. Anyone with the link can access the photo when a seat is open and could keep a copy. The game does not add it to the guest’s gallery. Access expires after 24 hours. Removing the host’s local puzzle does not revoke an active invite.
+**Keep the link and room code private.** The link contains the room key. Someone joining a collection round by code can receive the key from the other seated player through an encrypted exchange. This gives them access to later photo rounds. Anyone with the link can access the photo when a seat is open and could keep a copy. The game does not add it to the guest’s gallery. Photo access ends when the board changes or the room expires. Removing the host’s local puzzle does not revoke an active invite.
 
 The browser stores photos in IndexedDB and solo progress in localStorage. Deleting a puzzle under **Gallery → My photos** removes its image and all its saved boards. Clearing site data also removes local photos and progress.
 
@@ -79,9 +85,9 @@ Open [localhost:8787](http://localhost:8787). To try co-op on one computer, crea
 
 ### Photo storage
 
-[Photo sharing](public/share.js) uses a fresh AES-256-GCM key and 96-bit IV for each room over HTTPS or localhost. The key stays in the URL fragment. A truncated SHA-256 digest identifies the room. R2 stores only the IV and ciphertext. The room alarm deletes the object after 24 hours and the server checks expiry on access.
+[Photo sharing](public/share.js) uses a fresh AES-256-GCM key per room and a new random 96-bit IV per upload over HTTPS or localhost. The key stays in the URL fragment. Photo-first rooms use a truncated SHA-256 digest as the room ID. Collection-first rooms retain their short code. R2 stores only the IV and ciphertext. Switching boards discards the previous photo. The room alarm deletes the remaining object after 24 hours and the server checks expiry on access.
 
-Local Wrangler uses simulated R2. For a separate deployment, configure a private Standard bucket as `PHOTOS` and add a one-day lifecycle rule for `rooms/` as backup cleanup. Uploads are limited to 1 MiB each, 30 per source IP and 1,000 overall per UTC day. Each room allows 100 photo downloads.
+Local Wrangler uses simulated R2. For a separate deployment, configure a private Standard bucket as `PHOTOS` and add a one-day lifecycle rule for `rooms/` as backup cleanup. Uploads are limited to 1 MiB each, 30 per source IP and 1,000 overall per UTC day. Each photo allows 100 downloads.
 
 ### Test and deploy
 

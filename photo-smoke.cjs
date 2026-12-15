@@ -146,6 +146,29 @@ const { chromium } = require("playwright"),
     await b.waitForFunction(
       () => document.querySelector("#score").innerText === "2 / 6",
     );
+    for (let n = 3; n <= 6; n++) {
+      await b.click("#hint");
+      await b.waitForFunction(
+        (n) => document.querySelector("#score").innerText === n + " / 6",
+        n,
+      );
+    }
+    await b.click("#look");
+    await b.click("#nextRound");
+    await b.getByRole("button", { name: "Kyoto at Dusk", exact: true }).click();
+    await b.click("#playNext");
+    await b.waitForSelector("#returnTable");
+    await b.click("#returnTable");
+    const c = await page(1200);
+    await c.goto(link, { waitUntil: "commit" });
+    for (const player of [b, c]) {
+      await player.waitForSelector("#session.connected");
+      await idle(player);
+      assert.equal(await player.innerText("h1"), "Kyoto at Dusk");
+      assert.equal(player.url(), link);
+    }
+    console.log("Original photo invite reopens the next collection board");
+    await c.close();
     await b.click("#back");
     await idle(b);
     await b.click("#gallery");

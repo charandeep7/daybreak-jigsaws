@@ -1,5 +1,12 @@
 import { Soundtrack } from "./music.js";
-import { sharePhoto, openPhoto, photoSecret } from "./share.js";
+import {
+  sharePhoto,
+  openPhoto,
+  photoSecret,
+  newSecret,
+  keys,
+  exchange,
+} from "./share.js";
 import { sizes, grids, table, settle } from "./board.js";
 import { connect, newCode, roomCode } from "./coop.js";
 let online = null;
@@ -437,7 +444,9 @@ function makePuzzle() {
   shape = die(
     cols,
     rows,
-    pic < builtins ? pic : parseInt(ids[pic].slice(0, 7), 16),
+    pic < builtins
+      ? pic
+      : parseInt((online?.game?.keyId || ids[pic]).slice(0, 7), 16) || 0,
   );
   for (const tex of shadowMaps.values()) tex.dispose();
   shadowMaps.clear();
@@ -772,12 +781,34 @@ id("help").onclick = () =>
   modal(
     '<div class="copy"><h2>How to play</h2><p>Drag pieces onto the board, or join matching edges anywhere on the table. Tap a piece and its destination in Relaxed or Classic. In Expert, tap to rotate a loose piece before fitting it.</p><p>Drag an empty area to orbit and tilt. Scroll or pinch to zoom. Right-drag or Shift-drag to pan. Fit resets the camera. Tap the padlock to freeze or unlock the view while moving pieces.</p><p>Hint places the selected piece or finds a missing one for you. Solo progress saves on this device. In co-op, share the room link with one friend. Both players can place pieces and use hints for 24 hours from room creation. Your photos stay local unless you explicitly share an encrypted crop for co-op. Remove them from My photos in the gallery.</p></div>',
   );
-function gallery() {
+function gallery(nextRound = false) {
+  const next = nextRound === true ? online : null;
   modal(
     '<div id="shelf"><h2>Puzzle gallery</h2><div class="galleryActions"><button id="addPhoto">' +
       icon("upload") +
       "Upload photo</button><span>Local until shared in co-op</span></div></div>",
   );
+  if (next) {
+    $("#shelf h2").textContent = "Next puzzle";
+    $("#shelf .galleryActions span").textContent =
+      "Choose for both players in this room";
+    $("#shelf .galleryActions").insertAdjacentHTML(
+      "afterend",
+      `<div class="nextSettings">
+    <label>Size<select id="nextSize">${sizes.map((n) => '<option value="' + n + '">' + n + " pieces</option>").join("")}</select></label>
+    <label>Difficulty<select id="nextLevel">${levels.map((l, i) => '<option value="' + i + '">' + l + "</option>").join("")}</select></label>
+    </div>`,
+    );
+    id("nextSize").value = next.choice?.count ?? count;
+    id("nextLevel").value = next.choice?.level ?? level;
+    const settings = () =>
+      (next.choice = {
+        count: Number(id("nextSize").value),
+        level: Number(id("nextLevel").value),
+      });
+    id("nextSize").onchange = id("nextLevel").onchange = settings;
+    settings();
+  }
   id("addPhoto").onclick = () => id("file").click();
   function card(i) {
     const item = document.createElement("div");
@@ -792,11 +823,12 @@ function gallery() {
     b.append(image, name);
     b.classList.toggle("active", pic === i);
     b.onclick = () => {
+      if (next) return confirmNext(i, next);
       $("dialog").close();
       show(i);
     };
     item.append(b);
-    if (i >= builtins) {
+    if (!next && i >= builtins) {
       const del = document.createElement("button");
       del.className = "deletePhoto";
       del.title = "Delete " + titles[i];
@@ -806,9 +838,10 @@ function gallery() {
     }
     id("shelf").append(item);
   }
-  if (titles.length > builtins) {
+  if (titles.length > builtins + (next?.tempPhoto ? 1 : 0)) {
     id("shelf").insertAdjacentHTML("beforeend", "<h3>My photos</h3>");
-    for (let i = titles.length - 1; i >= builtins; i--) card(i);
+    for (let i = titles.length - 1; i >= builtins; i--)
+      if (ids[i] !== next?.code) card(i);
   }
   id("shelf").insertAdjacentHTML("beforeend", "<h3>Collection</h3>");
   for (let i = 0; i < builtins; i++) card(i);
@@ -851,6 +884,8 @@ function confirmRemoval(i) {
 id("gallery").onclick = gallery;
 id("upload").onclick = () => id("file").click();
 id("file").onchange = async (e) => {
+  const session = online,
+    version = session?.game?.version;
   const file = e.target.files[0];
   if (!file) return;
   e.target.value = "";
@@ -858,8 +893,14 @@ id("file").onchange = async (e) => {
     await framePhoto(file, {
       modal,
       icons,
+      active: () => online === session && session?.game?.version === version,
       created: (entry) => {
         addPhoto(entry);
+        if (session) {
+          if (session === online && session.game.version === version)
+            confirmNext(photos.length - 1, session);
+          return;
+        }
         show(photos.length - 1);
       },
     });
@@ -1222,6 +1263,7 @@ function celebrate() {
     const token = round;
     setTimeout(() => {
       if (!playing || round !== token || done() !== count) return;
+      if (online) id("nextRound").hidden = false;
       sound("complete");
       modal(
         '<div class="copy"><h2>Beautifully done!</h2><p>' +
@@ -1238,9 +1280,17 @@ function celebrate() {
       );
       id("again").onclick = () => {
         $("dialog").close();
-        if (online) leave();
+        if (online) gallery(true);
         else show(pic + 1);
       };
+      if (online) {
+        id("again").textContent = "Next puzzle";
+        id("look").insertAdjacentHTML(
+          "afterend",
+          '<button id="exitRoom">Leave room</button>',
+        );
+        id("exitRoom").onclick = () => leave();
+      }
       id("look").onclick = () => $("dialog").close();
     }, 770);
   }
@@ -1441,6 +1491,55 @@ canvas.onpointerup = (e) => {
   }
 };
 
+id("nextRound").onclick = () => gallery(true);
+function confirmNext(i, o) {
+  if (!o?.game.end || online !== o) return;
+  const version = o.game.version ?? 0;
+  const custom = i >= builtins;
+  const options = { ...o.choice, tall: o.tall, version };
+  modal(`<div class="copy lobby"><h2>Next puzzle</h2><img id="nextImage" alt=""><p id="nextTitle"></p>
+ <small id="nextNotice">${custom ? "Your partner and anyone with the full invite can view and copy this crop until the next puzzle or room expiry. The name stays private." : "Both players will start a fresh board in this room."}</small>
+ <button class="primary" id="playNext">${custom ? "Share photo & play" : "Play together"}</button><button id="changeNext">Choose another</button></div>`);
+  id("nextImage").src = photos[i];
+  id("nextTitle").textContent =
+    titles[i] + " · " + options.count + " pieces · " + levels[options.level];
+  id("changeNext").onclick = () => gallery(true);
+  id("playNext").onclick = async () => {
+    const notice = id("nextNotice"),
+      button = id("playNext");
+    if (!o.ready) {
+      notice.textContent = "Reconnecting. Try again in a moment.";
+      return;
+    }
+    if (!custom) {
+      o.link.send({ type: "next", pic: i, ...options });
+      return;
+    }
+    if (!o.secret) {
+      notice.textContent = "Open the full invite link to share photos.";
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Sharing…";
+    try {
+      await sharePhoto(photos[i], options, undefined, o);
+    } catch (e) {
+      notice.textContent = e.message;
+      button.disabled = false;
+      button.textContent = "Try again";
+    }
+  };
+}
+async function createCollection() {
+  const secret = newSecret();
+  const options = { pic, count, level, tall: portrait() };
+  if (crypto.subtle) options.keyId = (await keys(secret)).code;
+  if (!online) enter(newCode(), options, { secret });
+}
+function joinCollection(value, code) {
+  const secret = value.trim().match(/\.([a-f0-9]{64})$/)?.[1];
+  enter(code, undefined, { secret });
+}
 function lobby(error = "") {
   const custom = pic >= builtins;
   modal(`<div class="copy lobby"><h2>Play together</h2>
@@ -1454,17 +1553,14 @@ function lobby(error = "") {
     titles[pic] + " · " + count + " pieces · " + levels[level];
   id("notice").textContent =
     error || "Two players · Rooms last 24 hours · Solo saves stay separate";
-  id("create").onclick = () =>
-    custom
-      ? photoRoom()
-      : enter(newCode(), { pic, count, level, tall: portrait() });
+  id("create").onclick = () => (custom ? photoRoom() : createCollection());
   id("join").onsubmit = (e) => {
     e.preventDefault();
     const value = id("code").value;
     const secret = photoSecret(value);
     const code = roomCode(value);
     if (secret) photoRoom(secret);
-    else if (code) enter(code);
+    else if (code) joinCollection(value, code);
     else
       id("notice").textContent =
         "Enter a 10-character room code or the full invite link.";
@@ -1488,7 +1584,7 @@ async function photoRoom(secret) {
     if (!crypto.subtle)
       throw Error("Photo sharing requires HTTPS or localhost.");
     const photo = secret
-      ? await openPhoto(secret, signal)
+      ? { secret, code: (await keys(secret)).code }
       : await sharePhoto(
           photos[pic],
           { count, level, tall: portrait() },
@@ -1515,7 +1611,7 @@ function invite() {
  ${game.photo ? "<small>Private photo · Share the full link to let a friend decrypt the puzzle.</small>" : "<strong>" + code + "</strong>"}
  <input id="link" readonly aria-label="Invite link">
  <button id="copyLink" class="primary">Copy invite link</button>
- <small>Anyone with this link can take an open seat. The room closes 24 hours after creation.</small>
+ <small>Anyone who joins can see photos shared in later rounds. Keep the link and room code private. The room closes 24 hours after creation.</small>
  <button id="returnTable">${game.start ? "Back to puzzle" : "View table"}</button></div>`);
   id("link").value = location.href;
   id("copyLink").onclick = async () => {
@@ -1532,15 +1628,21 @@ function invite() {
   id("returnTable").onclick = () => $("dialog").close();
 }
 id("session").onclick = invite;
+function removeSharedPhoto(o) {
+  if (!o.tempPhoto) return;
+  const i = ids.indexOf(o.code);
+  if (i >= builtins) {
+    URL.revokeObjectURL(photos[i]);
+    for (const list of [ids, titles, photos]) list.splice(i, 1);
+  }
+  o.tempPhoto = false;
+}
 function leave(error) {
   const o = online;
   if (!o) return;
   o.link.close();
-  if (o.tempPhoto) {
-    URL.revokeObjectURL(photos.pop());
-    ids.pop();
-    titles.pop();
-  }
+  removeSharedPhoto(o);
+  id("nextRound").hidden = true;
   clearTimeout(o.unlock);
   clearTimeout(o.hide);
   online = null;
@@ -1557,7 +1659,7 @@ function leave(error) {
 function enter(code, config, photo) {
   const o = (online = {
     code,
-    photo,
+    secret: photo?.secret,
     solo: { pic, count, level },
     lock: null,
     players: 0,
@@ -1608,23 +1710,70 @@ function presence(o) {
   if (o.players === 2 && $("dialog").open && id("link")) $("dialog").close();
   if (o.players === 1) hidePartner(o);
 }
+function keepInvite(o) {
+  const hash =
+    o.code.length === 32
+      ? "#photo=" + o.secret
+      : "#join=" + o.code + (o.secret ? "." + o.secret : "");
+  history.replaceState(null, "", hash);
+  if (id("link")) id("link").value = location.href;
+}
 async function receive(o, m) {
-  if (m.type === "welcome") {
+  if (m.type === "keyRequest" || m.type === "keyReply") {
+    if (o.code.length !== 10) return;
+    try {
+      await exchange(o, m);
+      if (online === o) keepInvite(o);
+    } catch {
+      toast("Use the full invite for photo puzzles");
+    }
+    return;
+  }
+  if (m.type === "busy") {
+    toast("A new puzzle is already loading");
+    return;
+  }
+  if (m.type === "welcome" || m.type === "round") {
     const initial = !o.game;
+    const changed = initial || (o.game.version ?? 0) !== (m.game.version ?? 0);
+    o.ticket = m.ticket;
     o.seat = m.seat;
     o.players = m.players;
     o.game = m.game;
     o.tall = m.game.tall;
     const offset = m.now - Date.now();
-    if (initial) {
+    if (changed) {
+      o.ready = false;
+      clearTimeout(o.unlock);
+      clearTimeout(o.hide);
+      hidePartner(o);
+      gesture = null;
+      pointers.clear();
+      o.choice = null;
+      id("nextRound").hidden = true;
+      if (
+        o.game.keyId &&
+        o.secret &&
+        (await keys(o.secret)).code !== o.game.keyId
+      )
+        o.secret = null;
+      if (!o.game.keyId && !o.secret && o.seat === 0 && !o.game.photo)
+        o.secret = newSecret();
+      if (o.game.photo && !o.secret)
+        return leave("This puzzle needs the original full invite link.");
+      if (!initial)
+        modal(
+          '<div class="copy"><h2>Next puzzle</h2><p>Setting the table…</p></div>',
+        );
+      const photo = o.game.photo ? await openPhoto(o) : null;
+      if (online !== o) return;
+      removeSharedPhoto(o);
       ({ count, level } = o.game);
-      if (Boolean(o.game.photo) !== Boolean(o.photo))
-        throw Error("Unexpected room type");
-      if (o.photo) {
-        addPhoto({ id: o.code, blob: o.photo.blob, title: "Shared photo" });
+      if (photo) {
+        addPhoto({ id: o.code, blob: photo.blob, title: "Shared photo" });
         o.tempPhoto = true;
       }
-      await show(o.photo ? photos.length - 1 : o.game.pic);
+      await show(photo ? photos.length - 1 : o.game.pic);
       if (online !== o) return;
       playing = true;
       guide = level === 0;
@@ -1634,13 +1783,11 @@ async function receive(o, m) {
       resetView("Table");
       document.body.classList.add("shared");
       id("session").hidden = false;
-      history.replaceState(
-        null,
-        "",
-        o.photo ? "#photo=" + o.photo.secret : "#join=" + o.code,
-      );
+      keepInvite(o);
       $("dialog").close();
     }
+    o.link.setVersion(o.game.version);
+    if (!o.secret) await exchange(o);
     o.ready = true;
     o.pending = false;
     o.offset = offset;
@@ -1649,10 +1796,15 @@ async function receive(o, m) {
     o.lock = null;
     applyBoard();
     if (m.lock !== null) remoteLock(o, m.lock);
-    if (initial && o.players === 1 && !o.game.end) invite();
+    id("nextRound").hidden = true;
+    if (changed && o.players === 1 && !o.game.end) invite();
     else
       toast(
-        initial ? "Connected · You’re Player " + (o.seat + 1) : "Back online",
+        initial
+          ? "Connected · You’re Player " + (o.seat + 1)
+          : changed
+            ? "New puzzle · " + titles[pic]
+            : "Back online",
       );
     if (o.game.end) celebrate();
   } else if (m.type === "presence") {
@@ -1660,6 +1812,7 @@ async function receive(o, m) {
     o.game.start = m.start;
     o.offset = m.now - Date.now();
     presence(o);
+    if (m.players === 2 && !o.secret) await exchange(o);
     if (m.players === 1) remoteLock(o, null);
     toast(
       m.players === 2
@@ -1786,6 +1939,6 @@ if (location.hash.startsWith("#photo=")) {
   else lobby("Ask your friend for the full photo invite link.");
 } else if (location.hash.startsWith("#join=")) {
   const code = roomCode(location.hash);
-  if (code) enter(code);
+  if (code) joinCollection(location.hash, code);
   else lobby("Invalid invite link");
 }

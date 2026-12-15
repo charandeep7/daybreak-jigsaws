@@ -1,6 +1,11 @@
 // The invite stays in the URL fragment until the player enters the room.
 export function roomCode(value) {
-  const code = value.split("#join=").pop().trim().toUpperCase();
+  const code = value
+    .split("#join=")
+    .pop()
+    .trim()
+    .replace(/\.[a-f0-9]{64}$/, "")
+    .toUpperCase();
   return /^[A-Z2-9]{10}$/.test(code) ? code : null;
 }
 export function newCode() {
@@ -11,6 +16,7 @@ export function newCode() {
   ).join("");
 }
 export function connect(code, config, onMessage, onDisconnect, onFailure) {
+  let version = 0;
   let socket,
     retry,
     heartbeat,
@@ -56,8 +62,12 @@ export function connect(code, config, onMessage, onDisconnect, onFailure) {
   }
   open();
   return {
+    setVersion(n) {
+      version = n ?? 0;
+    },
     send(data) {
-      if (socket.readyState === 1) socket.send(JSON.stringify(data));
+      if (socket.readyState === 1)
+        socket.send(JSON.stringify({ ...data, version }));
     },
     close() {
       closed = true;

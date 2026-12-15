@@ -102,8 +102,56 @@ const { chromium } = require("playwright"),
       await score(a, n);
     }
     for (const p of [a, b]) await p.waitForSelector("#again");
-    await b.close();
     await a.click("#again");
+    await a.selectOption("#nextLevel", "1");
+    await a.getByRole("button", { name: "Highland Mist", exact: true }).click();
+    await a.click("#playNext");
+    for (const p of [a, b]) {
+      await p.waitForSelector('h1:text("Highland Mist")');
+      await idle(p);
+      await score(p, 0);
+      assert.equal(p.url(), link);
+    }
+    const finish = async () => {
+      for (let n = 1; n <= 6; n++) {
+        await a.click("#hint");
+        await score(a, n);
+        await score(b, n);
+      }
+      await b.waitForSelector("#again");
+    };
+    await finish();
+    await b.click("#again");
+    await b.setInputFiles("#file", "public/5.jpg");
+    await b.fill("#puzzleName", "Local sample");
+    await b.click("#create");
+    await b.click("#playNext");
+    for (const p of [a, b]) {
+      await p.waitForSelector('h1:text("Shared photo")');
+      await idle(p);
+      await score(p, 0);
+      assert.equal(p.url(), link);
+    }
+    await a.reload({ waitUntil: "commit" });
+    await a.waitForSelector("#session.connected");
+    await idle(a);
+    assert.equal(await a.innerText("h1"), "Shared photo");
+    await finish();
+    await b.click("#again");
+    await b.selectOption("#nextSize", "12");
+    await b.getByRole("button", { name: "Soft Paws", exact: true }).click();
+    await b.click("#playNext");
+    for (const p of [a, b]) {
+      await p.waitForSelector('h1:text("Soft Paws")');
+      await idle(p);
+      await p.waitForFunction(
+        () => document.querySelector("#score").textContent === "0 / 12",
+      );
+      assert.equal(p.url(), link);
+    }
+    console.log("Four boards with one invite, photo upload and rejoin passed");
+    await b.close();
+    await a.click("#back");
     await idle(a);
     await a.click("#start");
     await score(a, 1);
@@ -123,6 +171,8 @@ const { chromium } = require("playwright"),
     await guest.click("#join button");
     await guest.waitForSelector("#session.connected");
     await idle(guest);
+    await guest.waitForFunction(() => location.hash.includes("."));
+    assert.equal(guest.url(), a.url());
     const angle = (await state(a))[0][2];
     await guest.touchscreen.tap(...(await at(guest, 0)));
     await a.waitForFunction(

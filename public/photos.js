@@ -18,8 +18,12 @@ async function store(mode, action) {
 export const readPhotos = () => store("readonly", (s) => s.getAll());
 export const removePhoto = (id) => store("readwrite", (s) => s.delete(id));
 
-export async function framePhoto(file, { modal, icons, created }) {
+export async function framePhoto(file, { modal, icons, created, active }) {
   const img = await createImageBitmap(file);
+  if (!active()) {
+    img.close();
+    return;
+  }
   modal(`<form id="framePhoto">
  <h2>Frame your photo</h2>
  <div class="crop"><canvas id="crop" width="1080" height="720"></canvas><span>Drag to reposition</span></div>
@@ -113,7 +117,7 @@ export async function framePhoto(file, { modal, icons, created }) {
         created: Date.now(),
       };
       await store("readwrite", (s) => s.put(entry));
-      dialog.close();
+      if (active()) dialog.close();
       created(entry);
     } catch {
       find("#photoError").textContent =

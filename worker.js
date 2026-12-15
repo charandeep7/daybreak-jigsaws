@@ -8,6 +8,7 @@ const failure = (status) =>
 
 function createGame(config) {
   return {
+    version: 0,
     ...config,
     parts: deal(config),
     scores: [0, 0],
@@ -21,7 +22,7 @@ export default {
   fetch(request, env) {
     const url = new URL(request.url);
     // The browser derives this opaque room ID from the invite key. The key never enters a request.
-    const photo = /^\/photo\/([a-f0-9]{32})$/.exec(url.pathname);
+    const photo = /^\/photo\/([a-f0-9]{32}|[A-Z2-9]{10})$/.exec(url.pathname);
     if (photo) {
       if (
         request.headers.get("X-Daybreak") !== "photo" ||
@@ -99,15 +100,33 @@ export class PuzzleRoom extends DurableObject {
     return true;
   }
   async photo(request, url) {
-    const key = "rooms/" + url.pathname.slice(7);
+    const code = url.pathname.slice(7);
+    const previous = this.game;
+    const params = url.searchParams;
+    const ticket = request.headers.get("X-Seat");
+    const connected = () =>
+      !!ticket &&
+      this.sockets().some((ws) => ws.deserializeAttachment().ticket === ticket);
+    const key = "rooms/" + code + (previous ? "/" + crypto.randomUUID() : "");
     if (request.method === "GET") {
       if (!this.game?.photo || this.game.expires <= Date.now())
         return failure(404);
-      if (this.sockets().length >= 2) return failure(409);
+      if (
+        !connected() &&
+        (params.has("version") ||
+          this.game.version ||
+          this.sockets().length >= 2)
+      )
+        return failure(409);
+      if (
+        params.has("version") &&
+        Number(params.get("version")) !== (this.game.version ?? 0)
+      )
+        return failure(409);
       const reads = this.store.get("reads") || 0;
       if (reads >= 100) return failure(429);
       this.store.put("reads", reads + 1);
-      const object = await this.env.PHOTOS.get(key);
+      const object = await this.env.PHOTOS.get(this.store.get("photoKey"));
       if (!object) return failure(404);
       return new Response(object.body, {
         headers: {
@@ -117,8 +136,16 @@ export class PuzzleRoom extends DurableObject {
         },
       });
     }
-    if (this.game || this.uploading) return failure(409);
-    const params = url.searchParams;
+    if (this.uploading) return failure(409);
+    if (previous) {
+      if (
+        !previous.end ||
+        !connected() ||
+        previous.expires <= Date.now() ||
+        params.get("version") !== String(previous.version ?? 0)
+      )
+        return failure(409);
+    } else if (code.length !== 32 || params.has("version")) return failure(404);
     const count = Number(params.get("count")),
       level = Number(params.get("level")),
       tall = params.get("tall") === "true";
@@ -141,14 +168,58 @@ export class PuzzleRoom extends DurableObject {
         return failure(429);
       const game = createGame({ count, level, tall, photo: true });
       await this.env.PHOTOS.put(key, data);
-      this.store.put("photoKey", key);
-      this.store.put("game", game);
-      this.game = game;
-      await this.ctx.storage.setAlarm(game.expires);
+      if (previous) {
+        if (
+          this.game !== previous ||
+          !connected() ||
+          previous.expires <= Date.now()
+        ) {
+          await this.env.PHOTOS.delete(key);
+          return failure(409);
+        }
+        this.advance(game, key);
+      } else {
+        this.store.put("photoKey", key);
+        this.store.put("game", game);
+        this.game = game;
+        await this.ctx.storage.setAlarm(game.expires);
+      }
       return new Response(null, { status: 201 });
     } finally {
       this.uploading = false;
     }
+  }
+  welcome(ws, type = "welcome") {
+    const { seat, ticket } = ws.deserializeAttachment();
+    const peers = this.sockets();
+    this.send(ws, {
+      type,
+      seat,
+      ticket,
+      game: this.game,
+      now: Date.now(),
+      players: peers.length,
+      lock: this.lock(peers.find((s) => s !== ws)),
+    });
+  }
+  advance(next, key) {
+    const oldKey = this.store.get("photoKey");
+    const peers = this.sockets();
+    next.version = (this.game.version ?? 0) + 1;
+    next.expires = this.game.expires;
+    next.keyId = this.game.keyId;
+    if (peers.length === 2) next.start = Date.now();
+    if (key) this.store.put("photoKey", key);
+    else this.store.delete("photoKey");
+    this.store.delete("reads");
+    this.store.put("game", next);
+    this.game = next;
+    for (const ws of peers) {
+      const { seat, ticket } = ws.deserializeAttachment();
+      ws.serializeAttachment({ seat, ticket });
+      this.welcome(ws, "round");
+    }
+    if (oldKey) this.ctx.waitUntil(this.env.PHOTOS.delete(oldKey));
   }
   fetch(request) {
     const url = new URL(request.url);
@@ -174,7 +245,14 @@ export class PuzzleRoom extends DurableObject {
       )
         error = "Cannot create this puzzle";
       else {
-        const config = { pic, level, count, tall };
+        const keyId = params.get("keyId");
+        const config = {
+          pic,
+          level,
+          count,
+          tall,
+          keyId: /^[a-f0-9]{32}$/.test(keyId) ? keyId : null,
+        };
         this.game = createGame(config);
         this.store.put("game", this.game);
         this.ctx.storage.setAlarm(this.game.expires);
@@ -189,19 +267,12 @@ export class PuzzleRoom extends DurableObject {
     } else {
       const seat = peers.length ? 1 - peers[0].deserializeAttachment().seat : 0;
       this.ctx.acceptWebSocket(ws);
-      ws.serializeAttachment({ seat });
+      ws.serializeAttachment({ seat, ticket: crypto.randomUUID() });
       if (peers.length && !this.game.start) {
         this.game.start = Date.now();
         this.store.put("game", this.game);
       }
-      this.send(ws, {
-        type: "welcome",
-        seat,
-        game: this.game,
-        now: Date.now(),
-        players: peers.length + 1,
-        lock: peers.length ? this.lock(peers[0]) : null,
-      });
+      this.welcome(ws);
       this.broadcast(
         {
           type: "presence",
@@ -227,10 +298,39 @@ export class PuzzleRoom extends DurableObject {
       return;
     }
     const game = this.game;
-    if (!game || game.expires <= Date.now() || game.end || !game.start || !m)
-      return;
-    const { seat } = ws.deserializeAttachment();
+    if (!game || game.expires <= Date.now() || !m) return;
+    const { seat, ticket } = ws.deserializeAttachment();
     const other = this.sockets().find((s) => s !== ws);
+    if (m.type === "keyRequest" || m.type === "keyReply") {
+      if (other && !game.photo && typeof m.data === "string")
+        this.send(other, { type: m.type, data: m.data });
+      return;
+    }
+    if ((m.version ?? 0) !== (game.version ?? 0)) return;
+    if (m.type === "next") {
+      if (
+        !game.end ||
+        this.uploading ||
+        !Number.isInteger(m.pic) ||
+        m.pic < 0 ||
+        m.pic >= 13 ||
+        !sizes.includes(m.count) ||
+        ![0, 1, 2].includes(m.level)
+      ) {
+        this.send(ws, { type: "busy" });
+        return;
+      }
+      this.advance(
+        createGame({
+          pic: m.pic,
+          count: m.count,
+          level: m.level,
+          tall: game.tall,
+        }),
+      );
+      return;
+    }
+    if (game.end || !game.start) return;
     const blocked = this.lock(other);
     const { type, i, x, z } = m;
     const validPoint =
@@ -243,7 +343,7 @@ export class PuzzleRoom extends DurableObject {
       return;
     }
     const release = () => {
-      ws.serializeAttachment({ seat });
+      ws.serializeAttachment({ seat, ticket });
       this.broadcast({ type: "unlock" }, ws);
     };
     const reject = () => {
@@ -261,7 +361,12 @@ export class PuzzleRoom extends DurableObject {
     if (type === "grab" || type === "drag") {
       if (type === "drag" && (!validPoint || this.lock(ws) !== p.team))
         return reject();
-      ws.serializeAttachment({ seat, team: p.team, until: Date.now() + 20000 });
+      ws.serializeAttachment({
+        seat,
+        ticket,
+        team: p.team,
+        until: Date.now() + 20000,
+      });
       this.broadcast(
         { type, i, team: p.team, ...(type === "drag" ? { x, z } : {}) },
         ws,
@@ -313,7 +418,7 @@ export class PuzzleRoom extends DurableObject {
     game.scores[seat] += after - before;
     if (after === count) game.end = Date.now();
     this.store.put("game", game);
-    ws.serializeAttachment({ seat });
+    ws.serializeAttachment({ seat, ticket });
     this.broadcast({
       type: "state",
       game,
