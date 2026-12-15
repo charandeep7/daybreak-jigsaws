@@ -1,48 +1,103 @@
 # Daybreak Jigsaws
 
-Run `npm ci` and `npm run dev`. The Worker serves static assets from public/ and routes /coop/ WebSockets to one SQLite-backed Durable Object per room.
-Run `node smoke.cjs http://localhost:8787` with Chrome installed to check desktop and touch play.
+Solve a 3D jigsaw at your own pace or share the table with a friend. Play in a desktop or mobile browser with WebGL 2.
 
-Run `npx wrangler whoami` to check the account for charandeep.net, then `npm run deploy` to publish the Worker on jigsaw.charandeep.net.
+**[Play Daybreak](https://jigsaw.charandeep.net)** · [Invite a friend](#invite-a-friend) · [Controls](#controls) · [Run locally](#run-locally)
 
-Solo progress saves in localStorage per picture, difficulty and piece count. Uploads require a name and confirmation. The 3:2 crop is saved in IndexedDB on this browser. No photo is sent to a server. Deleting an uploaded puzzle removes its image and all of its saved boards. Clearing site data also removes saved photos and progress.
+[![Rue du Soleil, a 48-piece puzzle on the wooden table in the Alpine lodge](docs/images/daybreak.jpg)](https://jigsaw.charandeep.net)
 
-## Online co-op
+## Choose a puzzle
 
-Choose a collection puzzle, size and difficulty. Select **Co-op** and **Create room**. Send the invite link to a friend, or have them enter the code under **Co-op**. The player counter reopens the invite. Treat the link as private. Anyone with the code can take an open seat. Rooms expire 24 hours after creation.
+Open **Gallery** to pick one of 13 photographs. Choose **6, 12, 24, 48, 54, or 96 pieces**, then pick a difficulty and a scene. For a quick first game, try 12 pieces on Relaxed.
 
-The host’s orientation determines the shared layout. Each player controls their own view. The timer starts when the second player joins and continues through disconnects. Contributions count pieces by seat, including hints. The server validates moves and holds a group for up to 20 seconds after the last drag update. Only completed moves persist. Reload the invite to resume. Restart and shuffle are solo controls.
+| Difficulty | Board | How pieces fit |
+| --- | --- | --- |
+| **Relaxed** | Faint photo and outlines | Pieces snap into place from farther away. |
+| **Classic** | Outlines only | Line up the edges more closely. |
+| **Expert** | Blank board | Tap loose pieces to rotate them, then drag them into place. |
 
-Run `node coop-smoke.cjs http://localhost:8787` against Wrangler with Chrome installed. It opens separate browser contexts for a desktop host, a touch guest, and a third player. The test creates temporary rooms on the target server.
+Choose **Play solo** to start. To continue later, select the same picture, size, and difficulty on the same browser and choose **Resume solo**.
 
-## Photography
+| Two players solving *Alpine Stillness* | Six table settings to choose from |
+| :---: | :---: |
+| [![Shared table with two players connected and 12 of 24 pieces placed](docs/images/co-op.jpg)](docs/images/co-op.jpg) | [![Scene picker showing Alpine lodge, Ocean deck, Twilight, Lake terrace, Forest hideout, and Snow peaks](docs/images/scenes.jpg)](docs/images/scenes.jpg) |
 
-The numbered JPEGs are resized images from Unsplash, in this order.
-1. https://images.unsplash.com/photo-1470770841072-f978cf4d019e
-2. https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05
-3. https://images.unsplash.com/photo-1518791841217-8f162f1e1131
-4. https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e
-5. https://images.unsplash.com/photo-1507525428034-b723cf961d3e
-6. https://images.unsplash.com/photo-1490750967868-88aa4486c946
-7. https://images.unsplash.com/photo-1502602898657-3e91760cbb34
-8. https://images.unsplash.com/photo-1472396961693-142e6e269027
-9. https://images.unsplash.com/photo-1501785888041-af3ef285b470
-10. https://images.unsplash.com/photo-1490806843957-31f4c9a91c65
-11. https://images.unsplash.com/photo-1516483638261-f4dbaf036963
-12. https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1
+## Invite a friend
 
-13. https://images.unsplash.com/photo-1515859005217-8a1f08870f59
+1. Pick a puzzle from the collection and select **Co-op → Create room**.
+2. Send your friend the invite link. They can also open **Co-op**, enter the 10-character room code, and select **Join**.
+3. When the counter reads **2/2**, the timer starts. You can both move pieces at once, and each of you can zoom or rotate the view independently.
 
-Outdoor views use images 5 and 9 along with these photos.
+A piece or group stays locked while your partner moves it. When you finish, the game shows your shared time and how many pieces each player placed, including hints.
 
-- https://images.unsplash.com/photo-1491555103944-7c647fd857e6
-- https://images.unsplash.com/photo-1473448912268-2022ce9509d8
+**Coming back later?** Select the player counter to copy the invite again. Reopen the link to resume the last saved move. Rooms expire **24 hours after creation**, and the timer keeps running through disconnects. Keep the link private because anyone with it can take an open seat.
 
-- https://images.unsplash.com/photo-1464822759023-fed622ff2c3b
-- https://images.unsplash.com/photo-1499678329028-101435549a4e
+## Controls
 
-The table uses [Wood Table Large](https://polyhaven.com/a/wood_table_large) and [Wood Table 001](https://polyhaven.com/a/wood_table_001) from Poly Haven. The locally hosted Three.js modules, Lucide icons, and fonts include their licenses in public.
+| Action | Mouse or touch |
+| --- | --- |
+| Place a piece | Drag it to the board. In Relaxed and Classic, you can also tap a piece and then its destination. |
+| Build a group | Join matching edges anywhere on the table, then move the group as one. |
+| Rotate a piece | In Expert, click or tap a single loose piece to turn it 90°. |
+| Orbit or tilt | Drag an empty area of the table. |
+| Pan | Right-drag or hold **Shift** while dragging. |
+| Zoom or reset the view | Scroll, pinch, or use **− / +**. Select **Fit** to see the whole table. |
+| Get help | **Preview** shows the picture. **Guide** toggles the reference image on the board. **Hint** places the selected group or a random remaining piece. |
 
-## 3D controls
+**Shuffle** separates loose groups. **Restart** clears the current puzzle. Both are available only in solo play.
 
-The game requires WebGL 2. Pick a camera preset from 3D view. Drag an empty area to orbit and tilt. Right-drag or Shift-drag to pan, pinch or scroll to zoom, and use Fit to return to the default framing. Tap a piece in Expert to turn it a quarter turn. Hint places the selected piece or a random remaining piece, including any connected neighbors. Drag pieces together to form groups. A matching group will snap into the board as one unit.
+## Use your own photo
+
+For solo play, choose **Upload**, crop your photo to 3:2, and give the puzzle a name. The photo stays in your browser. It never goes to the game server.
+
+The browser stores photos in IndexedDB and solo progress in localStorage. Deleting a puzzle under **Gallery → My photos** removes its image and all its saved boards. Clearing site data also removes local photos and progress.
+
+## Run locally
+
+Install Node.js 22.19 or newer and npm. From the repository root, run the following commands.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:8787](http://localhost:8787). To try co-op on one computer, create a room and open its invite in a second browser window.
+
+### How co-op works
+
+[Three.js](public/app.js) renders the scene in each browser. The [Cloudflare Worker](worker.js) routes WebSocket connections at `/coop/<code>` to one SQLite-backed Durable Object per room.
+
+- The host’s screen orientation sets the shared layout. Both clients and the server use the same [board and snapping rules](public/board.js).
+- The [WebSocket client](public/coop.js) sends live cursor and drag updates. The server checks moves, releases stale locks after 20 seconds, and saves committed moves.
+- WebSocket hibernation lets idle rooms sleep while players stay connected. An alarm deletes the room after 24 hours.
+
+### Test and deploy
+
+With Chrome installed and the local server running, open a second terminal.
+
+```sh
+# Solo play on desktop and touch screens
+node smoke.cjs http://localhost:8787
+
+# Two players, a rejected third player, rejoining, and Expert rotation
+node coop-smoke.cjs http://localhost:8787
+```
+
+The co-op test creates temporary rooms on the target server. For deployment, review the Worker name, custom domain, and Durable Object binding in [wrangler.jsonc](wrangler.jsonc). The current configuration targets **jigsaw.charandeep.net**. Check the account with `npx wrangler whoami` before running `npm run deploy`.
+
+<details>
+<summary><strong>Photography, textures, and licenses</strong></summary>
+
+**Puzzle photography** from Unsplash, in gallery order
+
+[Alpine Stillness](https://images.unsplash.com/photo-1470770841072-f978cf4d019e) · [Highland Mist](https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05) · [Soft Paws](https://images.unsplash.com/photo-1518791841217-8f162f1e1131) · [Kyoto at Dusk](https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e) · [Morning Tide](https://images.unsplash.com/photo-1507525428034-b723cf961d3e) · [Golden Bloom](https://images.unsplash.com/photo-1490750967868-88aa4486c946) · [Paris in Pink](https://images.unsplash.com/photo-1502602898657-3e91760cbb34) · [Valley Pines](https://images.unsplash.com/photo-1472396961693-142e6e269027) · [Lake of Dreams](https://images.unsplash.com/photo-1501785888041-af3ef285b470) · [Fuji in Bloom](https://images.unsplash.com/photo-1490806843957-31f4c9a91c65) · [Italian Riviera](https://images.unsplash.com/photo-1516483638261-f4dbaf036963) · [The Boathouse](https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1) · [Rue du Soleil](https://images.unsplash.com/photo-1515859005217-8a1f08870f59)
+
+**Outdoor views** use Morning Tide and Lake of Dreams alongside four additional Unsplash photographs.
+
+[Photo 1](https://images.unsplash.com/photo-1491555103944-7c647fd857e6) · [Photo 2](https://images.unsplash.com/photo-1473448912268-2022ce9509d8) · [Photo 3](https://images.unsplash.com/photo-1464822759023-fed622ff2c3b) · [Photo 4](https://images.unsplash.com/photo-1499678329028-101435549a4e)
+
+**Table textures** from Poly Haven · [Wood Table Large](https://polyhaven.com/a/wood_table_large) · [Wood Table 001](https://polyhaven.com/a/wood_table_001)
+
+**Bundled licenses** · [Three.js](public/three-LICENSE.txt) · [Lucide](public/icons-LICENSE.txt) · [DM Sans](public/dm-sans-LICENSE.txt) · [Fraunces](public/fraunces-LICENSE.txt)
+
+</details>
